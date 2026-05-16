@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MarkCast — Markdown → HTML Converter</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:       #0e1210;
+    --surface:  #151a16;
+    --panel:    #1a211b;
+    --border:   #2a352b;
+    --border2:  #3a4a3b;
+    --green:    #4ade80;
+    --green-dim:#2d7a4a;
+    --green-bg: #172318;
+    --text:     #d4e8d4;
+    --muted:    #6a8a6a;
+    --accent:   #a3e635;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { font-size: 16px; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    font-weight: 300;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow-x: hidden;
+  }
+
+  /* subtle grid texture */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 48px 48px;
+    opacity: 0.18;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ─── HEADER ─────────────────────────────── */
+  header {
+    position: relative;
+    z-index: 10;
+    border-bottom: 1px solid var(--border);
+    padding: 0 2rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 60px;
+    background: rgba(14,18,16,0.9);
+    backdrop-filter: blur(8px);
+  }
+
+  .logo {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.3rem;
+    color: var(--green);
+    letter-spacing: -0.02em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .logo-dot {
+    width: 8px; height: 8px;
+    background: var(--accent);
+    border-radius: 50%;
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%,100% { opacity:1; transform:scale(1); }
+    50%      { opacity:0.5; transform:scale(0.7); }
+  }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .status-pill {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 4px 12px;
+  }
+
+  .status-dot {
+    width: 6px; height: 6px;
+    background: var(--muted);
+    border-radius: 50%;
+    transition: background 0.3s;
+  }
+
+  .status-dot.live { background: var(--green); box-shadow: 0 0 6px var(--green); }
+
+  .status-text { transition: color 0.3s; }
+  .status-pill.live .status-text { color: var(--green); }
+
+  /* ─── HERO ─────────────────────────────── */
+  .hero {
+    position: relative;
+    z-index: 1;
+    text-align: center;
+    padding: 3.5rem 2rem 2rem;
+    animation: fadeUp 0.6s ease both;
+  }
+
+  @keyframes fadeUp {
+    from { opacity:0; transform:translateY(16px); }
+    to   { opacity:1; transform:translateY(0); }
+  }
+
+  .hero h1 {
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(2rem, 5vw, 3.4rem);
+    font-weight: 700;
+    line-height: 1.15;
+    color: #fff;
+    letter-spacing: -0.02em;
+  }
+
+  .hero h1 em {
+    font-style: italic;
+    color: var(--green);
+  }
+
+  .hero p {
+    margin-top: 0.75rem;
+    font-size: 0.95rem;
+    color: var(--muted);
+    max-width: 440px;
+    margin-inline: auto;
+    line-height: 1.6;
+  }
+
+  /* ─── EDITOR LAYOUT ─────────────────────────────── */
+  .workspace {
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+    max-width: 1280px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 0 1.5rem 1.5rem;
+    animation: fadeUp 0.6s 0.1s ease both;
+    opacity: 0;
+    animation-fill-mode: forwards;
+  }
+
+  .pane {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--surface);
+  }
+
+  .pane:first-child { border-radius: 12px 0 0 12px; border-right: none; }
+  .pane:last-child  { border-radius: 0 12px 12px 0; }
+
+  .pane-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    gap: 8px;
+  }
+
+  .pane-title {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .pane-icon {
+    width: 18px; height: 18px;
+    border-radius: 4px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px;
+    background: var(--green-bg);
+    color: var(--green);
+  }
+
+  .pane-actions { display: flex; gap: 6px; }
+
+  .btn-sm {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.05em;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border2);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .btn-sm:hover {
+    border-color: var(--green-dim);
+    color: var(--green);
+    background: var(--green-bg);
+  }
+
+  textarea#md-input {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    resize: none;
+    padding: 20px;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.82rem;
+    line-height: 1.75;
+    color: var(--text);
+    caret-color: var(--green);
+    min-height: 420px;
+  }
+
+  textarea#md-input::placeholder { color: #3a4a3a; }
+
+  textarea#md-input::-webkit-scrollbar { width: 4px; }
+  textarea#md-input::-webkit-scrollbar-track { background: transparent; }
+  textarea#md-input::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 4px; }
+
+  /* OUTPUT PANE */
+  .output-tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+
+  .tab {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 10px 14px;
+    color: var(--muted);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all 0.15s;
+    user-select: none;
+  }
+
+  .tab.active {
+    color: var(--green);
+    border-bottom-color: var(--green);
+    background: rgba(74,222,128,0.04);
+  }
+
+  .tab-content { display: none; flex: 1; flex-direction: column; }
+  .tab-content.active { display: flex; }
+
+  #html-code-view {
+    flex: 1;
+    padding: 20px;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.78rem;
+    line-height: 1.75;
+    color: #a3c9a3;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    min-height: 420px;
+  }
+
+  #preview-view {
+    flex: 1;
+    padding: 24px 28px;
+    overflow-y: auto;
+    min-height: 420px;
+    color: var(--text);
+    line-height: 1.75;
+  }
+
+  /* markdown preview styles */
+  #preview-view h1,#preview-view h2,#preview-view h3,
+  #preview-view h4,#preview-view h5,#preview-view h6 {
+    font-family: 'Playfair Display', serif;
+    color: #fff;
+    margin: 1.2em 0 0.5em;
+    line-height: 1.2;
+  }
+  #preview-view h1 { font-size: 1.7rem; }
+  #preview-view h2 { font-size: 1.3rem; border-bottom: 1px solid var(--border); padding-bottom: 0.3em; }
+  #preview-view h3 { font-size: 1.1rem; }
+  #preview-view p  { margin: 0.6em 0; }
+  #preview-view a  { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+  #preview-view code {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.82em;
+    background: var(--green-bg);
+    color: var(--accent);
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+  #preview-view pre {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    overflow-x: auto;
+    margin: 1em 0;
+  }
+  #preview-view pre code { background: none; padding: 0; font-size: 0.8rem; color: #a3c9a3; }
+  #preview-view blockquote {
+    border-left: 3px solid var(--green-dim);
+    margin: 1em 0;
+    padding: 8px 16px;
+    color: var(--muted);
+    background: var(--green-bg);
+    border-radius: 0 6px 6px 0;
+  }
+  #preview-view ul,#preview-view ol { padding-left: 1.5em; margin: 0.6em 0; }
+  #preview-view li { margin: 0.25em 0; }
+  #preview-view table { border-collapse: collapse; width: 100%; margin: 1em 0; }
+  #preview-view th,#preview-view td { border: 1px solid var(--border); padding: 8px 12px; font-size: 0.88rem; }
+  #preview-view th { background: var(--panel); color: var(--green); }
+  #preview-view hr { border: none; border-top: 1px solid var(--border); margin: 1.5em 0; }
+  #preview-view strong { color: #fff; font-weight: 500; }
+  #preview-view em { color: #c8dfc8; }
+
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    gap: 10px;
+    color: var(--muted);
+    font-family: 'DM Mono', monospace;
+    font-size: 0.75rem;
+    opacity: 0.5;
+  }
+
+  .empty-icon { font-size: 2rem; }
+
+  /* ─── CONVERT BUTTON ─────────────────────────────── */
+  .convert-bar {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 1rem 2rem 1.5rem;
+  }
+
+  .btn-convert {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.82rem;
+    letter-spacing: 0.08em;
+    font-weight: 500;
+    padding: 12px 36px;
+    border-radius: 10px;
+    border: none;
+    background: var(--green);
+    color: #0a1a0a;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .btn-convert::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, rgba(255,255,255,0.15) 0%, transparent 60%);
+    pointer-events: none;
+  }
+
+  .btn-convert:hover { background: var(--accent); transform: translateY(-1px); box-shadow: 0 6px 24px rgba(74,222,128,0.25); }
+  .btn-convert:active { transform: translateY(0); }
+  .btn-convert.loading { opacity: 0.7; pointer-events: none; }
+
+  .btn-convert .spinner {
+    width: 14px; height: 14px;
+    border: 2px solid rgba(0,0,0,0.2);
+    border-top-color: #0a1a0a;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    display: none;
+  }
+
+  .btn-convert.loading .spinner { display: block; }
+  .btn-convert.loading .btn-label { opacity: 0.5; }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .btn-copy-all {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    padding: 12px 20px;
+    border-radius: 10px;
+    border: 1px solid var(--border2);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .btn-copy-all:hover { border-color: var(--green-dim); color: var(--green); background: var(--green-bg); }
+
+  /* ─── FOOTER ─────────────────────────────── */
+  footer {
+    position: relative;
+    z-index: 1;
+    border-top: 1px solid var(--border);
+    padding: 12px 2rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.68rem;
+    color: var(--muted);
+  }
+
+  .footer-stat span { color: var(--text); }
+
+  /* ─── TOAST ─────────────────────────────── */
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    z-index: 999;
+    background: var(--panel);
+    border: 1px solid var(--green-dim);
+    color: var(--green);
+    font-family: 'DM Mono', monospace;
+    font-size: 0.75rem;
+    padding: 10px 18px;
+    border-radius: 8px;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: all 0.25s;
+    pointer-events: none;
+  }
+
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  /* ─── RESPONSIVE ─────────────────────────────── */
+  @media (max-width: 720px) {
+    .workspace { grid-template-columns: 1fr; padding: 0 1rem 1rem; }
+    .pane:first-child { border-radius: 12px 12px 0 0; border-right: 1px solid var(--border); border-bottom: none; }
+    .pane:last-child  { border-radius: 0 0 12px 12px; }
+    textarea#md-input { min-height: 260px; }
+    #html-code-view, #preview-view { min-height: 260px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">
+    <div class="logo-dot"></div>
+    MarkCast
+  </div>
+  <div class="header-right">
+    <div class="status-pill" id="status-pill">
+      <div class="status-dot" id="status-dot"></div>
+      <span class="status-text" id="status-text">local mode</span>
+    </div>
+  </div>
+</header>
+
+<!-- HERO -->
+<div class="hero">
+  <h1>Markdown to <em>HTML</em>,<br>instantly.</h1>
+  <p>Write Markdown on the left. Get clean HTML on the right. Powered by AWS Lambda — or works offline too.</p>
+</div>
+
+<!-- WORKSPACE -->
+<div class="workspace">
+
+  <!-- INPUT PANE -->
+  <div class="pane">
+    <div class="pane-header">
+      <div class="pane-title">
+        <div class="pane-icon">MD</div>
+        markdown input
+      </div>
+      <div class="pane-actions">
+        <button class="btn-sm" onclick="loadSample()">sample</button>
+        <button class="btn-sm" onclick="clearInput()">clear</button>
+      </div>
+    </div>
+    <textarea id="md-input" placeholder="# Start typing your Markdown here...
+
+## Features supported
+- **Bold**, *italic*, `code`
+- Tables, blockquotes, lists
+- Fenced code blocks
+
+> Hit **Convert** to see the magic."></textarea>
+  </div>
+
+  <!-- OUTPUT PANE -->
+  <div class="pane">
+    <div class="output-tabs">
+      <div class="tab active" onclick="switchTab('html')">HTML Code</div>
+      <div class="tab" onclick="switchTab('preview')">Preview</div>
+    </div>
+
+    <div class="tab-content active" id="tab-html">
+      <div id="html-code-view"><span style="color:#3a4a3a;font-family:'DM Mono',monospace;font-size:0.78rem">// HTML output will appear here after converting...</span></div>
+    </div>
+
+    <div class="tab-content" id="tab-preview">
+      <div id="preview-view">
+        <div class="empty-state">
+          <div class="empty-icon">◈</div>
+          <div>Preview will appear here</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- CONVERT BAR -->
+<div class="convert-bar">
+  <button class="btn-convert" id="convert-btn" onclick="convert()">
+    <div class="spinner"></div>
+    <span class="btn-label">Convert →</span>
+  </button>
+  <button class="btn-copy-all" onclick="copyHTML()">Copy HTML</button>
+</div>
+
+<!-- FOOTER -->
+<footer>
+  <div class="footer-stat">chars: <span id="char-count">0</span></div>
+  <div class="footer-stat">API: <span id="api-url-display">not connected</span></div>
+  <div class="footer-stat">conversions: <span id="conv-count">0</span></div>
+</footer>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ── CONFIG ────────────────────────────────────────────────
+// Paste your API Gateway URL here after deploying Lambda
+const API_URL = 'https://7ite30jxbk.execute-api.us-east-1.amazonaws.com/convert'; // e.g. 'https://xxxxxxxx.execute-api.ap-south-1.amazonaws.com/convert'
+
+// ── STATE ────────────────────────────────────────────────
+let convCount = 0;
+let lastHTML  = '';
+
+// ── CHAR COUNT ────────────────────────────────────────────
+const mdInput = document.getElementById('md-input');
+mdInput.addEventListener('input', () => {
+  document.getElementById('char-count').textContent = mdInput.value.length;
+});
+
+// ── SAMPLE ────────────────────────────────────────────────
+function loadSample() {
+  mdInput.value = `# Hello, MarkCast 👋
+
+## What is Markdown?
+
+Markdown is a **lightweight** markup language that you can use to add formatting to *plain text* documents.
+
+## Features
+
+- ✅ Headings (H1 – H6)
+- ✅ **Bold** and *italic*
+- ✅ \`inline code\` and fenced blocks
+- ✅ Blockquotes and tables
+
+## Code Example
+
+\`\`\`javascript
+function greet(name) {
+  return \`Hello, \${name}!\`;
+}
+console.log(greet('World'));
+\`\`\`
+
+## A Table
+
+| Tool       | Language | Stars |
+|------------|----------|-------|
+| MarkCast   | JS + Py  | ⭐⭐⭐⭐⭐ |
+| Pandoc     | Haskell  | ⭐⭐⭐⭐  |
+
+> "Simplicity is the ultimate sophistication." — Leonardo da Vinci
+
+---
+*Made with MarkCast — Markdown → HTML in one click.*`;
+  document.getElementById('char-count').textContent = mdInput.value.length;
+}
+
+function clearInput() {
+  mdInput.value = '';
+  document.getElementById('char-count').textContent = 0;
+  document.getElementById('html-code-view').innerHTML = '<span style="color:#3a4a3a;font-family:\'DM Mono\',monospace;font-size:0.78rem">// HTML output will appear here after converting...</span>';
+  document.getElementById('preview-view').innerHTML = '<div class="empty-state"><div class="empty-icon">◈</div><div>Preview will appear here</div></div>';
+  lastHTML = '';
+}
+
+// ── TAB SWITCH ────────────────────────────────────────────
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach((t,i) => t.classList.toggle('active', (i===0&&name==='html')||(i===1&&name==='preview')));
+  document.getElementById('tab-html').classList.toggle('active', name==='html');
+  document.getElementById('tab-preview').classList.toggle('active', name==='preview');
+}
+
+// ── LOCAL FALLBACK CONVERTER ────────────────────────────────
+function localConvert(md) {
+  let html = md
+    // Fenced code blocks
+    .replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) =>
+      `<pre><code class="language-${lang}">${escHtml(code.trim())}</code></pre>`)
+    // Headings
+    .replace(/^#{6}\s(.+)$/gm, '<h6>$1</h6>')
+    .replace(/^#{5}\s(.+)$/gm, '<h5>$1</h5>')
+    .replace(/^#{4}\s(.+)$/gm, '<h4>$1</h4>')
+    .replace(/^#{3}\s(.+)$/gm, '<h3>$1</h3>')
+    .replace(/^#{2}\s(.+)$/gm, '<h2>$1</h2>')
+    .replace(/^#\s(.+)$/gm,    '<h1>$1</h1>')
+    // Blockquote
+    .replace(/^>\s(.+)$/gm, '<blockquote>$1</blockquote>')
+    // HR
+    .replace(/^---$/gm, '<hr>')
+    // Bold + italic
+    .replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
+    .replace(/\*\*(.+?)\*\*/g,     '<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g,         '<em>$1</em>')
+    .replace(/_(.+?)_/g,           '<em>$1</em>')
+    // Inline code
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    // Links + images
+    .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="$2" alt="$1">')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g,  '<a href="$2">$1</a>')
+    // Tables (simple)
+    .replace(/^\|(.+)\|$/gm, row => {
+      const cells = row.split('|').filter((_,i,a) => i>0 && i<a.length-1);
+      return '<tr>' + cells.map(c => c.trim().match(/^[-: ]+$/)
+        ? '' : `<td>${c.trim()}</td>`).join('') + '</tr>';
+    })
+    // UL / OL
+    .replace(/^[\*\-]\s(.+)$/gm, '<li>$1</li>')
+    .replace(/^\d+\.\s(.+)$/gm,  '<li>$1</li>')
+    // Paragraphs (blank-line separated)
+    .replace(/\n\n(?!<[hH]|<pre|<ul|<ol|<li|<blockquote|<hr|<table|<tr)/g, '</p><p>')
+    // wrap in p
+    .replace(/^(?!<[hH1-6]|<pre|<ul|<ol|<li|<blockquote|<hr|<table|<tr|<p|<\/p)(.+)$/gm, '<p>$1</p>');
+
+  // wrap consecutive <li> in <ul>
+  html = html.replace(/(<li>.*<\/li>\n?)+/gs, match => `<ul>${match}</ul>`);
+  // wrap tr in table
+  html = html.replace(/(<tr>.*<\/tr>\n?)+/gs, match => `<table>${match}</table>`);
+  return html.trim();
+}
+
+function escHtml(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── MAIN CONVERT ────────────────────────────────────────────
+async function convert() {
+  const md = mdInput.value.trim();
+  if (!md) { showToast('Nothing to convert!'); return; }
+
+  const btn = document.getElementById('convert-btn');
+  btn.classList.add('loading');
+
+  let html = '';
+  let usedAPI = false;
+
+  // Try API first if configured
+  if (API_URL) {
+    try {
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ markdown: md })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        html = data.html;
+        usedAPI = true;
+      }
+    } catch(e) {
+      console.warn('API call failed, falling back to local:', e);
+    }
+  }
+
+  // Local fallback
+  if (!html) { html = localConvert(md); }
+
+  lastHTML = html;
+  convCount++;
+  document.getElementById('conv-count').textContent = convCount;
+
+  // Update status indicator
+  const pill = document.getElementById('status-pill');
+  const dot  = document.getElementById('status-dot');
+  const txt  = document.getElementById('status-text');
+  if (usedAPI) {
+    pill.classList.add('live');
+    dot.classList.add('live');
+    txt.textContent = 'aws lambda';
+  } else {
+    pill.classList.remove('live');
+    dot.classList.remove('live');
+    txt.textContent = 'local mode';
+  }
+
+  // Show HTML output
+  document.getElementById('html-code-view').textContent = html;
+  // Show preview
+  document.getElementById('preview-view').innerHTML = html;
+
+  btn.classList.remove('loading');
+  showToast(usedAPI ? '✓ Converted via AWS Lambda' : '✓ Converted locally');
+}
+
+// ── COPY ────────────────────────────────────────────────
+function copyHTML() {
+  if (!lastHTML) { showToast('Convert something first!'); return; }
+  navigator.clipboard.writeText(lastHTML).then(() => showToast('HTML copied to clipboard!'));
+}
+
+// ── TOAST ────────────────────────────────────────────────
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ── FOOTER API DISPLAY ────────────────────────────────────────────
+document.getElementById('api-url-display').textContent = API_URL
+  ? new URL(API_URL).hostname.split('.')[0] + '...'
+  : 'not connected';
+
+// ── KEYBOARD SHORTCUT ────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey||e.metaKey) && e.key==='Enter') { e.preventDefault(); convert(); }
+});
+</script>
+</body>
+</html>
